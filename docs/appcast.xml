@@ -6,13 +6,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>ClipApp</title>
         <item>
+            <title>1.5.1</title>
+            <pubDate>Mon, 14 Dec 2026 19:49:05 +0900</pubDate>
+            <link>https://github.com/abehuman/clipapp</link>
+            <sparkle:version>1.5.1</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.1/ClipApp-1.5.1.dmg" length="15302407" type="application/octet-stream" sparkle:edSignature="9aW138dbpSHa6XnSrLVp6quhSngPMwVsSymz9SdPH6wMcAk4KM2iJFia6185fduhGTbV8X1+ezqzHnEZAwXSBQ=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.1/ClipApp1.5.1-1.5.0.delta" sparkle:deltaFrom="1.5.0" length="5215870" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="SIMILucUyAnQevaxMMAQHJmDlnVdbWN3HNId3U6yPVEeHu6+oZSaKigaBKJWt8RZ/2ShF8KKkcEqcLOUS1NMAQ=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>1.5.0</title>
             <pubDate>Fri, 11 Sep 2026 03:26:50 +0000</pubDate>
             <link>https://github.com/abehuman/clipapp</link>
             <sparkle:version>1.5.0</sparkle:version>
             <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.0/ClipApp-1.5.0.dmg" length="15423691" type="application/octet-stream" sparkle:edSignature="xf1u3epgO66oYPDOkkjFAK+3FiOifJp+Pc1La51aDgsWAUPnx8fMRiEZR8l9D0LdG0FqqOG8c0O7WRcggn9BCw=="/>
+            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.1/ClipApp-1.5.0.dmg" length="15423691" type="application/octet-stream" sparkle:edSignature="xf1u3epgO66oYPDOkkjFAK+3FiOifJp+Pc1La51aDgsWAUPnx8fMRiEZR8l9D0LdG0FqqOG8c0O7WRcggn9BCw=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.0/ClipApp1.5.0-1.4.3.delta" sparkle:deltaFrom="1.4.3" length="2013498" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="H9nZOLAZTERsgg8zxpdqq8FIs5JjzvmOxQMupM+7mgtcpL4HZ0uOt3cnLp1K8V9bouyGqBIvrCfjvwxqJ2CqDA=="/>
             </sparkle:deltas>
@@ -29,21 +41,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
                 <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.4.3/ClipApp1.4.3-1.4.2.delta" sparkle:deltaFrom="1.4.2" length="1802654" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ci7mmz3Zt+aESPYCXyuWRrF7dkNazgeBaWF1dm8JNxzcM/F6lnFT3w+oeCTPzFGM11wo175RkSxeWoqbshItBA=="/>
             </sparkle:deltas>
         </item>
-        <item>
-            <title>1.4.2</title>
-            <pubDate>Mon, 17 Aug 2026 04:25:21 +0000</pubDate>
-            <link>https://github.com/abehuman/clipapp</link>
-            <sparkle:version>1.4.2</sparkle:version>
-            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.4.3/ClipApp-1.4.2.zip" length="13165113" type="application/octet-stream" sparkle:edSignature="1chkf7H00Ukf7V80UtKZfUFMS6byli/7+OtU/U+uvCTGqSqVKl2dRsv0Rlq9qzXYCWtfoCzEzVaFSqOhtyAfAw=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.4.2/ClipApp1.4.2-1.4.0.delta" sparkle:deltaFrom="1.4.0" length="941490" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="cFWcTX5B8ynn80e21e+twxVGBsCidU2T/6+ZdpqLWSg7ND9amigCRJeI9oh+uim0/XnZMylCo6QhliWhxpfvCQ=="/>
-            </sparkle:deltas>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 4hTfAYO6miPDNaQ11IPNWIi/VLuIwbQ4299q6ZFWt6BAMJ3ED5cehvOPo8HOv4bJjnz29lvLzHUfwNDiROX1Cg==
-length: 3832
+edSignature: dLvnz73nLsAH3wYcPhT236O1CKl4WT36eI5EHYdoeJkkIMZnhWKbPeO5uTMYaUyJ1dIO9BXtS9UDBglrFU01CQ==
+length: 3833
 -->
