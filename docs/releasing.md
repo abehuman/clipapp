@@ -29,8 +29,8 @@ Release、Sparkle appcastの更新はCodexとGitHub Actionsが行う。証明書
 ```text
 mainへpush
   → v<version>タグをpush
+  → タグを検証して全テストを実行
   → GitHubでrelease Environmentを承認
-  → テスト
   → Developer ID署名
   → Apple Notarization
   → Draft Releaseの検証
@@ -40,8 +40,8 @@ mainへpush
   → 公開appcastが生成物と一致することを検証
 ```
 
-通常の`main`へのpushだけではリリースされない。`v1.4.3`のようなタグを
-`origin`へpushしたときだけRelease workflowが開始される。
+通常のリリースは`v1.4.3`のようなタグを`origin`へpushして開始する。
+ランナーの切り替え時は、同じタグを指定してRelease workflowを手動実行できる。
 
 ## 用語
 
@@ -363,6 +363,8 @@ test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
 ```
 
 worktreeがcleanで、ローカル`HEAD`と`origin/main`が一致してからタグを作る。
+署名・公開の条件はタグ上の`Validate release`が判定する。`main`へのpushとcommitの
+一致確認が済んだらタグをpushでき、通常CIは並行して進む。
 
 ### 6. annotated version tagをpushする
 
@@ -424,7 +426,8 @@ Review deployments > release > Approve and deploy
    その新しいcommit SHAからPages workflowを起動する。公開appcastが生成物と
    byte単位で一致するまで確認する。
 
-別の**Pages / Deploy Pages from main** jobが`docs/`をGitHub Pagesへdeployする。
+`Pages / Deploy Pages from main` jobが`docs/`を配信する。実行IDと試行番号を付けた
+名前で成果物をアップロードし、そのIDをGitHub Actionsの一覧で確認してからdeployする。
 
 workflowは公開済みRelease assetsを上書きしない。GitHub-hosted runner上の
 `.p12`、`.p8`、Sparkle秘密鍵、一時Keychainはjob終了時に削除され、runner自体も
@@ -519,12 +522,13 @@ lipo -archs "$app_path/Contents/MacOS/ClipApp"
 
 | 失敗地点 | 公開状態 | 対応 |
 | --- | --- | --- |
+| macOSランナーの割り当て待ち | Releaseなし | 署名jobの開始前に同じタグをIntelランナーで実行する |
 | Validateで失敗 | Secrets未使用、Releaseなし | version、main、テスト、appcastを修正する。code変更が必要なら新しいversionとtagを使う |
 | 署名またはNotarizationで失敗 | Releaseなし | notary logと証明書/API Keyを確認する。公開しない |
 | Draft asset検証で失敗 | Draftのみ | 原因が一時的なら`Re-run failed jobs`。code変更が必要なら新versionを作る |
 | appcast記録またはPages起動に失敗 | Releaseは公開済み、旧appcastのまま | Release workflowの**Re-run failed jobs**だけを実行する |
-| Pages workflowが失敗 | Releaseは公開済み、mainには新appcast、liveは旧appcast | Release workflowの失敗した`Record and publish Sparkle feed`を再実行するか、Pages workflowを`main`から手動実行する |
-| Pages成功後も公開appcastが一致しない | Releaseは公開済み、mainには新appcast、liveは旧appcast | 同じタグの署名jobは再実行せず、Pages workflowを`main`から再実行する |
+| Pages workflowが失敗 | Releaseは公開済み、mainには新appcast、liveは旧appcast | 下記の手順でPagesを再実行する |
+| Pages成功後も公開appcastが一致しない | Releaseは公開済み、mainには新appcast、liveは旧appcast | 下記の手順で`main`からPagesを実行する |
 | 公開後にアプリ不具合を発見 | Releaseとappcastは公開済み | assetを差し替えず、versionを上げて新しいReleaseを作る |
 
 公開済みReleaseが存在するときに**Re-run all jobs**を実行すると、workflowは
@@ -533,6 +537,28 @@ lipo -archs "$app_path/Contents/MacOS/ClipApp"
 
 push済みtagのcodeを修正する必要がある場合、tagを移動して再利用しない。次の
 patch versionを作る。
+
+### macOSランナーの切り替え
+
+`macos-26`の割り当て待ちが5分を超えたら、runのジョブ状態を確認する。署名jobが
+まだ開始していなければ、そのrunをキャンセルし、終了を確認してから同じタグを指定する。
+Intelランナーでもタグ上の全テストと`release` Environmentの承認を通す。
+
+```sh
+gh workflow run release.yml --repo abehuman/clipapp \
+  --ref "v$version" -f macos_runner=macos-26-intel
+```
+
+### Pagesの再実行
+
+成果物の取得に失敗し、runのcommitが現在の`main`なら、Pagesの`Re-run failed jobs`を
+実行できる。再実行では新しい成果物名が使われる。`main`が進んでいる場合は、配信する
+appcastの版と、それを含む現在の`main`のSHAを指定してPagesを起動する。
+
+```sh
+gh workflow run pages.yml --repo abehuman/clipapp --ref main \
+  -f expected_sha="$main_sha" -f expected_version="$version"
+```
 
 ## 認証情報の更新
 
@@ -590,34 +616,52 @@ Pages workflowをdispatchする。後から`main`へbranch protectionやruleset�
 
 ## 手動リリースへの復旧
 
-GitHub Actionsが長時間利用できない場合のみ、次の手動手順を使う。自動workflowと
-手動workflowを同じversionで並行実行しない。
+macOSランナーでリリースを進められない場合は、対象runの終了とタグのcommitを確認し、
+同じソースをローカルでテストしてから配布物を作る。
 
 ### 1. ローカル署名設定
 
+KeychainにDeveloper ID Application証明書と秘密鍵を用意する。`APPLE_TEAM_ID`には
+証明書subjectの`OU`、`DEVELOPER_ID_APPLICATION_IDENTITY`には
+`security find-identity -v -p codesigning`に表示される証明書のSHA-1を設定する。
+ローカルでAppleへ送信する場合は、このチームの認証済み`asc`プロファイルを指定する。
+GitHub Actionsと同じTeam API Keyを使う場合は、`APP_STORE_CONNECT_API_KEY_ID`、
+`APP_STORE_CONNECT_API_ISSUER_ID`、`APP_STORE_CONNECT_API_KEY_PATH`を設定する。
+
 ```sh
-cp Configurations/CodeSigning-Local.xcconfig.example \
-  Configurations/CodeSigning-Local.xcconfig
+export APPLE_TEAM_ID='YOUR_TEAM_ID'
+export DEVELOPER_ID_APPLICATION_IDENTITY='YOUR_CERTIFICATE_SHA1'
 ```
 
-ローカルファイルへ正しいTeam IDを設定する。このファイル、証明書、秘密鍵は
-commitしない。
+`asc`を使う場合は`export CLIPAPP_ASC_PROFILE='YOUR_CLIPAPP_ASC_PROFILE'`も設定する。
 
-### 2. XcodeでArchiveとNotarization
+### 2. 配布用アプリの書き出しとNotarization
 
-1. `ClipApp` schemeと`Any Mac`を選ぶ。
-2. **Product > Archive**を実行する。
-3. **Window > Organizer**を開く。
-4. **Distribute App > Developer ID > Upload**を選ぶ。
-5. Apple NotarizationがAcceptedになるまで待ち、notary logを確認する。
-6. Notarization済みappをexportする。送信前のappを配布しない。
+`build-notarized-app.sh`はGitHub Actionsと同じArchiveとDeveloper ID書き出しを実行する。
+IntelとApple Siliconの両方を含むことを確認し、Sparkleのヘルパーを含む全Mach-Oの
+Developer ID、Team ID、セキュアタイムスタンプが揃ってからAppleへ送信する。
+引数の`version`はcheckoutしたソースのバージョンに合わせる。
+
+```sh
+version=$(awk -F ' = ' '/^MARKETING_VERSION = / {print $2}' Configurations/ClipApp.xcconfig)
+release_dir=$(mktemp -d "${TMPDIR:-/tmp}/ClipApp-release.XXXXXX")
+scripts/build-notarized-app.sh "$version" "$release_dir"
+```
+
+署名の事前検証には`--sign-only`を指定する。署名用の2つの環境変数で書き出しと署名検証まで
+実行できる。コマンドごとに新しい出力先を使う。
+
+```sh
+preflight_dir=$(mktemp -d "${TMPDIR:-/tmp}/ClipApp-signing.XXXXXX")
+scripts/build-notarized-app.sh --sign-only "$version" "$preflight_dir"
+```
 
 ### 3. 手動インストール・Sparkle共用DMGを作成する
 
 ```sh
-version=1.4.3
-app_path=/path/to/notarized/ClipApp.app
-updates_dir=/path/to/release/sparkle-archives
+app_path="$release_dir/export/ClipApp.app"
+updates_dir="$release_dir/updates"
+mkdir -p "$updates_dir"
 
 scripts/create-release-dmg.sh \
   "$app_path" "$version" "$updates_dir"
@@ -630,11 +674,8 @@ scripts/verify-release-dmg.sh \
   "$version"
 ```
 
-`notarize-release-dmg.sh`の実行前に、`APP_STORE_CONNECT_API_KEY_ID`、
-`APP_STORE_CONNECT_API_ISSUER_ID`、`APP_STORE_CONNECT_API_KEY_PATH`を設定し、
-`DEVELOPER_ID_APPLICATION_IDENTITY`へ使用するDeveloper ID Application identityの
-SHA-1 fingerprintを設定する。identityが複数あるMacでは証明書名だけで選択しない。
-GitHub Actionsでは、一時Keychainにimportした唯一のidentityを自動選択する。
+DMGのNotarizationにはアプリと同じ認証設定を使う。GitHub Actionsでは、一時Keychainに
+読み込んだDeveloper ID Application identityのSHA-1を自動選択する。
 
 公式Releaseでは、ClipAppとApplicationsへのリンクを配置したDMGを手動
 インストールとSparkle更新で共用する。検証スクリプトはDMGを実際にmountし、

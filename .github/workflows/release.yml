@@ -4,6 +4,16 @@ on:
   push:
     tags:
     - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: macOS runner for the selected release tag
+        type: choice
+        required: true
+        default: macos-26
+        options:
+        - macos-26
+        - macos-26-intel
 
 permissions: {}
 
@@ -14,7 +24,7 @@ concurrency:
 jobs:
   validate:
     name: Validate release
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -32,6 +42,10 @@ jobs:
       shell: zsh {0}
       run: |
         set -euo pipefail
+        if [[ $GITHUB_REF_TYPE != tag ]]; then
+          print -u2 'Select an existing version tag when dispatching the release workflow.'
+          exit 65
+        fi
         git fetch origin main:refs/remotes/origin/main
         if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
           print -u2 "Release tag must point to a commit on origin/main."
@@ -54,10 +68,9 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .spm-cache
-        key: release-spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+        key: release-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Package.resolved') }}
         restore-keys: |
-          release-spm-${{ runner.os }}-
-          spm-${{ runner.os }}-
+          release-spm-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Run tests
       run: |
@@ -77,7 +90,7 @@ jobs:
   release:
     name: Sign, notarize, and publish
     needs: validate
-    runs-on: macos-26
+    runs-on: ${{ inputs.macos_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     environment:
       name: release
@@ -147,10 +160,9 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .spm-cache
-        key: release-spm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}
+        key: release-spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/Package.resolved') }}
         restore-keys: |
-          release-spm-${{ runner.os }}-
-          spm-${{ runner.os }}-
+          release-spm-${{ runner.os }}-${{ runner.arch }}-
 
     - name: Install release credentials
       shell: bash

@@ -1,6 +1,7 @@
 #!/bin/zsh
 
 set -euo pipefail
+export LC_ALL=C
 
 if (( $# < 1 || $# > 2 )); then
   print -u2 "Usage: $0 /path/to/ClipApp.app [--require-notarization]"
@@ -59,6 +60,32 @@ if [[ " $architectures " != *' arm64 '* || " $architectures " != *' x86_64 '* ]]
   print -u2 "Release must contain arm64 and x86_64 slices; found: $architectures"
   exit 65
 fi
+
+expected_team=${APPLE_TEAM_ID:-}
+if [[ -z $expected_team ]]; then
+  expected_team=$(codesign --display --verbose=4 "$app_path" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+fi
+
+# Verify the signing certificate and secure timestamp on every embedded Mach-O slice.
+for binary in "$app_path"/Contents/**/*(.DN); do
+  if [[ $(file -b "$binary") != *Mach-O* ]]; then
+    continue
+  fi
+
+  binary_architectures=$(lipo -archs "$binary")
+  for architecture in ${(z)binary_architectures}; do
+    signature=$(codesign --display --verbose=4 --arch "$architecture" "$binary" 2>&1)
+    if ! grep -q '^Authority=Developer ID Application:' <<< "$signature" || \
+      ! grep -Fqx "TeamIdentifier=$expected_team" <<< "$signature"; then
+      print -u2 "Expected a Developer ID Application signature from the release team: ${binary#$app_path/} ($architecture)"
+      exit 65
+    fi
+    if ! grep -q '^Timestamp=.' <<< "$signature"; then
+      print -u2 "Missing secure signing timestamp: ${binary#$app_path/} ($architecture)"
+      exit 65
+    fi
+  done
+done
 
 if [[ $verification_mode == "--require-notarization" ]]; then
   xcrun stapler validate "$app_path"
