@@ -86,7 +86,13 @@ struct PasteboardContent: Equatable {
             .joined()
     }
 
+    @MainActor
     init?(pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) {
+        self.init(assets: Self.readAssets(from: pasteboard, types: types))
+    }
+
+    @MainActor
+    static func readAssets(from pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> [Asset] {
         let itemAssets = pasteboard.pasteboardItems?.compactMap { item -> [Asset]? in
             item.types.filter { types.contains($0) }
                 .compactMap { type -> Asset? in
@@ -104,9 +110,7 @@ struct PasteboardContent: Equatable {
                 guard let data = pasteboard.data(forType: type) else { return nil }
                 return Asset(type: type, data: data)
             }
-        let assets = (itemAssets + rootAssets).sorted(by: types)
-        guard !assets.isEmpty else { return nil }
-        self.init(assets: assets)
+        return (itemAssets + rootAssets).sorted(by: types)
     }
 
     init?(image: NSImage) {
@@ -116,11 +120,13 @@ struct PasteboardContent: Equatable {
 }
 
 extension PasteboardContent {
-    func writeObjects(to pasteboard: NSPasteboard) {
+    @MainActor
+    @discardableResult
+    func writeObjects(to pasteboard: NSPasteboard) -> Int {
         let pasteboardItems = self.pasteboardItems
         let filenamesAsset = self.assets.first(where: { $0.type == .deprecatedFilenames })
 
-        pasteboard.clearContents()
+        let changeCount = pasteboard.clearContents()
         // File URLs are normally written as per-item fileURL data.
         // Keep NSFilenamesPboardType on the pasteboard root for legacy history entries
         // and apps that only understand the deprecated filenames flavor.
@@ -128,6 +134,7 @@ extension PasteboardContent {
             pasteboard.setData(filenamesAsset.data, forType: filenamesAsset.type)
         }
         pasteboard.writeObjects(pasteboardItems)
+        return changeCount
     }
 }
 

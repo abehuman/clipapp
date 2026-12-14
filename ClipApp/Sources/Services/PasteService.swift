@@ -60,6 +60,7 @@ final class PasteService {
 
 // MARK: - Copy
 extension PasteService {
+    @MainActor
     func paste(id: PasteboardHistory.ID, content: PasteboardContent) {
         // Handling modifier actions
         let isPastePlainText = self.isPastePlainText
@@ -89,16 +90,19 @@ extension PasteService {
         }
     }
 
+    @MainActor
     func copyToPasteboard(with string: String) {
         lock.lock(); defer { lock.unlock() }
 
         let pasteboard = NSPasteboard.general
         AppEnvironment.current.clipService.performInternalPasteboardWrite(to: pasteboard) {
-            pasteboard.declareTypes([.string], owner: nil)
+            let changeCount = pasteboard.declareTypes([.string], owner: nil)
             pasteboard.setString(string, forType: .string)
+            return changeCount
         }
     }
 
+    @MainActor
     private func copyToPasteboard(with content: PasteboardContent) {
         lock.lock(); defer { lock.unlock() }
 

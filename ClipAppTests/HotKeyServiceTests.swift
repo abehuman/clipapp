@@ -6,6 +6,7 @@ import Foundation
 import Magnet
 import Sharing
 import Testing
+import os
 @testable import ClipApp
 
 @Suite(.serialized, .dependencies)
@@ -46,35 +47,123 @@ final class HotKeyServiceTests {
     }
 
     @Test
-    func copySoundRespectsPreferenceAndIgnoresInternalPasteboardWrites() throws {
-        let suiteName = "HotKeyServiceTests.copySound.\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
-
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        CPYUtilities.registerUserDefaultKeys(defaults)
-        var playCount = 0
-        let service = ClipService(
-            copySoundPlayer: { playCount += 1 },
-            defaults: { defaults }
-        )
-        let pasteboard = NSPasteboard(name: NSPasteboard.Name("ClipAppTests.copySound.\(UUID().uuidString)"))
+    @MainActor
+    func copySoundRespectsPreferenceAndIgnoresInternalPasteboardWrites() async throws {
+        let defaults = appStorage
+        let plays = OSAllocatedUnfairLock(initialState: 0)
+        let service = ClipService(copySoundPlayer: { plays.withLock { $0 += 1 } }, defaults: { defaults })
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         pasteboard.clearContents()
-        pasteboard.setString("external", forType: .string)
+        try #require(pasteboard.setString("existing", forType: .string))
 
-        service.playCopySoundIfNeeded(for: Int.max, pasteboard: pasteboard)
-        #expect(playCount == 1)
+        let monitor = service.monitorCopySound(in: pasteboard)
+        defer { withExtendedLifetime(service) { monitor.dispose() } }
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 0)
 
         defaults.set(false, forKey: Constants.UserDefaults.playSoundOnCopy)
-        service.playCopySoundIfNeeded(for: Int.max, pasteboard: pasteboard)
-        #expect(playCount == 1)
+        pasteboard.clearContents()
+        try #require(pasteboard.setString("copied while off", forType: .string))
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 0)
 
         defaults.set(true, forKey: Constants.UserDefaults.playSoundOnCopy)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 0)
+
         service.performInternalPasteboardWrite(to: pasteboard) {
-            pasteboard.clearContents()
+            let changeCount = pasteboard.clearContents()
             pasteboard.setString("internal", forType: .string)
+            return changeCount
         }
-        service.playCopySoundIfNeeded(for: pasteboard.changeCount, pasteboard: pasteboard)
-        #expect(playCount == 1)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 0)
+
+        pasteboard.clearContents()
+        try #require(pasteboard.setString("external", forType: .string))
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 1)
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor
+    func copySoundRetriesUntilTypesAreAvailable(writesObjects: Bool) async throws {
+        let defaults = appStorage
+        let plays = OSAllocatedUnfairLock(initialState: 0)
+        let service = ClipService(copySoundPlayer: { plays.withLock { $0 += 1 } }, defaults: { defaults })
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let monitor = service.monitorCopySound(in: pasteboard)
+        defer { withExtendedLifetime(service) { monitor.dispose() } }
+
+        let changeCount = pasteboard.clearContents()
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(plays.withLock { $0 } == 0)
+
+        if writesObjects {
+            try #require(pasteboard.writeObjects(["external" as NSString]))
+        } else {
+            try #require(pasteboard.setString("external", forType: .string))
+        }
+        #expect(pasteboard.changeCount == changeCount)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(plays.withLock { $0 } == 1)
+    }
+
+    @Test
+    @MainActor
+    func copySoundKeepsUpWithRapidCopies() async throws {
+        let defaults = appStorage
+        let plays = OSAllocatedUnfairLock(initialState: 0)
+        let service = ClipService(copySoundPlayer: { plays.withLock { $0 += 1 } }, defaults: { defaults })
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let monitor = service.monitorCopySound(in: pasteboard)
+        defer { withExtendedLifetime(service) { monitor.dispose() } }
+
+        for _ in 0..<12 {
+            pasteboard.clearContents()
+            try #require(pasteboard.setString("same text", forType: .string))
+            try await Task.sleep(for: .milliseconds(333))
+        }
+
+        #expect(plays.withLock { $0 } == 12)
+    }
+
+    @Test(.dependencies { try $0.bootstrapDatabase() }, .timeLimit(.minutes(1)))
+    @MainActor
+    func copySoundAndHistoryMonitorTheSamePasteboard() async throws {
+        let defaults = appStorage
+        let repository = PasteboardHistoryRepository()
+        let playbackThreads = OSAllocatedUnfairLock(initialState: [Bool]())
+        let service = withDependencies {
+            $0.pasteboardHistoryRepository = repository
+            $0.textRecognizer = IgnoringTextRecognizer()
+        } operation: {
+            ClipService(copySoundPlayer: {
+                playbackThreads.withLock { $0.append(Thread.isMainThread) }
+            }, defaults: { defaults })
+        }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { withExtendedLifetime(service) { pasteboard.releaseGlobally() } }
+        service.startMonitoring(in: pasteboard)
+
+        for index in 1...6 {
+            pasteboard.clearContents()
+            try #require(pasteboard.setString("copy \(index)", forType: .string))
+            try await Task.sleep(for: .milliseconds(250))
+        }
+
+        let expected = try #require(PasteboardContent(assets: [.init(type: .string, data: Data("copy 6".utf8))]))
+        let expectedID = PasteboardHistory.ID(rawValue: expected.hash)
+        try await waitUntil { repository.fetchHistory(id: expectedID) != nil }
+        #expect(playbackThreads.withLock { $0 } == Array(repeating: true, count: 6))
+        #expect(repository.fetchContent(id: expectedID)?.stringValue == "copy 6")
+    }
+
+    private struct IgnoringTextRecognizer: TextRecognizerProtocol {
+        func recognizeTextIfNeeded(id: PasteboardHistory.ID) {}
     }
 
     @Test

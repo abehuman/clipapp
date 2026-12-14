@@ -21,12 +21,12 @@ final class ClipService {
     // MARK: - Properties
     private static let copySound = NSSound(named: NSSound.Name("Tink"))
 
-    fileprivate var cachedChangeCount = BehaviorRelay<Int>(value: 0)
-    fileprivate var storeTypes = [String: NSNumber]()
-    fileprivate let scheduler = SerialDispatchQueueScheduler(qos: .userInteractive)
-    fileprivate let lock = NSRecursiveLock(name: "jp.co.aiv.clipApp.ClipUpdatable")
-    fileprivate var disposeBag = DisposeBag()
-    private var copySoundSuppressedChangeCounts: ClosedRange<Int>?
+    @MainActor private var cachedChangeCount = 0
+    @MainActor private var disposeBag = DisposeBag()
+    @MainActor
+    private var internalPasteboardChange: (name: NSPasteboard.Name, count: Int)?
+    private let historyQueue = DispatchQueue(label: "jp.co.aiv.clipApp.history-capture", qos: .userInitiated)
+    private let historyLock = NSRecursiveLock(name: "jp.co.aiv.clipApp.ClipUpdatable")
     private let copySoundPlayer: () -> Void
     private let defaults: () -> UserDefaults
 
@@ -42,35 +42,24 @@ final class ClipService {
     }
 
     // MARK: - Clips
-    func startMonitoring() {
+    @MainActor
+    func startMonitoring(in pasteboard: NSPasteboard = .general) {
         disposeBag = DisposeBag()
-        let initialChangeCount = NSPasteboard.general.changeCount
-        suppressCopySound(for: initialChangeCount...initialChangeCount)
-        // Pasteboard observe timer
-        Observable<Int>.interval(.milliseconds(500), scheduler: scheduler)
-            .map { _ in NSPasteboard.general.changeCount }
-            .withLatestFrom(cachedChangeCount.asObservable()) { ($0, $1) }
-            .filter { $0 != $1 }
-            .subscribe(onNext: { [weak self] changeCount, _ in
-                self?.cachedChangeCount.accept(changeCount)
-                self?.playCopySoundIfNeeded(for: changeCount)
-                self?.create()
-            })
-            .disposed(by: disposeBag)
-        // Store types
-        storeTypes = AppEnvironment.current.defaults.object(forKey: Constants.UserDefaults.storeTypes) as? [String: NSNumber] ?? [:]
-        AppEnvironment.current.defaults.rx
-            .observe([String: NSNumber].self, Constants.UserDefaults.storeTypes)
-            .compactMap { $0 }
-            .asDriver(onErrorDriveWith: .empty())
-            .drive(onNext: { [weak self] in
-                self?.storeTypes = $0
-            })
+        monitorCopySound(in: pasteboard).disposed(by: disposeBag)
+
+        // AppKit also reads the pasteboard on the main thread. Capture data there, then
+        // finish saving each snapshot before taking another to bound memory use.
+        Observable<Int>.interval(.milliseconds(500), scheduler: MainScheduler.instance)
+            .flatMapFirst { [weak self] _ -> Observable<Void> in
+                guard let self, let assets = self.captureClipboardAssets(in: pasteboard) else { return .empty() }
+                return self.saveClipboardAssets(assets)
+            }
+            .subscribe()
             .disposed(by: disposeBag)
     }
 
     func clearAll() {
-        pasteboardHistoryRepository.deleteAll()
+        historyQueue.sync { pasteboardHistoryRepository.deleteAll() }
         let repository = pasteboardHistoryRepository
         DispatchQueue.global(qos: .utility).async {
             repository.reclaimUnusedStorage(force: true)
@@ -80,39 +69,35 @@ final class ClipService {
     }
 
     func delete(id: PasteboardHistory.ID) {
-        pasteboardHistoryRepository.deleteHistory(id: id)
+        historyQueue.sync { pasteboardHistoryRepository.deleteHistory(id: id) }
     }
 
+    @MainActor
     func incrementChangeCount() {
-        cachedChangeCount.accept(cachedChangeCount.value + 1)
+        cachedChangeCount += 1
     }
 
-    func performInternalPasteboardWrite(to pasteboard: NSPasteboard, _ write: () -> Void) {
-        lock.lock(); defer { lock.unlock() }
-
-        let previousChangeCount = pasteboard.changeCount
-        write()
-        let currentChangeCount = pasteboard.changeCount
-        guard currentChangeCount > previousChangeCount else { return }
-        suppressCopySound(for: (previousChangeCount + 1)...currentChangeCount)
+    @MainActor
+    func performInternalPasteboardWrite(to pasteboard: NSPasteboard, _ write: () -> Int) {
+        internalPasteboardChange = (pasteboard.name, write())
     }
 
-    func playCopySoundIfNeeded(for changeCount: Int, pasteboard: NSPasteboard = .general) {
-        lock.lock(); defer { lock.unlock() }
-
-        if let suppressedChangeCounts = copySoundSuppressedChangeCounts {
-            if suppressedChangeCounts.contains(changeCount) {
-                if changeCount == suppressedChangeCounts.upperBound {
-                    copySoundSuppressedChangeCounts = nil
-                }
-                return
+    @MainActor
+    func monitorCopySound(in pasteboard: NSPasteboard) -> Disposable {
+        defaults().rx.observe(Bool.self, Constants.UserDefaults.playSoundOnCopy)
+            .map { $0 == true }
+            .distinctUntilChanged()
+            .observe(on: MainScheduler.instance)
+            .flatMapLatest { [weak self] enabled -> Observable<Bool> in
+                guard enabled, let self else { return .empty() }
+                var lastHandledChangeCount = pasteboard.changeCount
+                return Observable<Int>.interval(.milliseconds(100), scheduler: MainScheduler.instance)
+                    .map { [weak self] _ in
+                        self?.shouldPlayCopySound(in: pasteboard, lastHandledChangeCount: &lastHandledChangeCount) ?? false
+                    }
             }
-            copySoundSuppressedChangeCounts = nil
-        }
-
-        guard defaults().bool(forKey: Constants.UserDefaults.playSoundOnCopy),
-              !(pasteboard.types ?? []).isEmpty else { return }
-        copySoundPlayer()
+            .filter { $0 }
+            .subscribe(onNext: { [weak self] _ in self?.copySoundPlayer() })
     }
 
 }
@@ -125,47 +110,82 @@ private extension ClipService {
         }
     }
 
-    func suppressCopySound(for changeCounts: ClosedRange<Int>) {
-        lock.lock(); defer { lock.unlock() }
-        copySoundSuppressedChangeCounts = changeCounts
+    @MainActor
+    func shouldPlayCopySound(in pasteboard: NSPasteboard, lastHandledChangeCount: inout Int) -> Bool {
+        let changeCount = pasteboard.changeCount
+        guard changeCount != lastHandledChangeCount else { return false }
+
+        if let internalPasteboardChange, internalPasteboardChange.name == pasteboard.name {
+            self.internalPasteboardChange = nil
+            if internalPasteboardChange.count == changeCount {
+                lastHandledChangeCount = changeCount
+                return false
+            }
+        }
+
+        // Clearing the pasteboard advances its change count before data types are available.
+        guard !(pasteboard.types ?? []).isEmpty, pasteboard.changeCount == changeCount else { return false }
+
+        lastHandledChangeCount = changeCount
+        return true
     }
 }
 
 // MARK: - Create Clip
 extension ClipService {
-    fileprivate func create() {
-        lock.lock(); defer { lock.unlock() }
+    @MainActor
+    private func captureClipboardAssets(in pasteboard: NSPasteboard) -> [PasteboardContent.Asset]? {
+        let changeCount = pasteboard.changeCount
+        guard changeCount != cachedChangeCount else { return nil }
+        cachedChangeCount = changeCount
 
-        let pasteboard = NSPasteboard.general
+        let defaults = self.defaults()
+        let storeTypes = defaults.object(forKey: Constants.UserDefaults.storeTypes) as? [String: NSNumber] ?? [:]
         // Prefer the root pasteboard types because they are comprehensive and can include root-only
         // fallback types such as .deprecatedFilenames and .tiff. Fall back to item types when needed,
         // then let PasteboardAvailableType filter the storeable types.
         let types = PasteboardAvailableType.availableTypes(
             from: pasteboard.types ?? pasteboard.pasteboardItems?.flatMap(\.types) ?? [],
             storeAvailableTypes: storeTypes.filter { $0.value.boolValue }.compactMap { PasteboardAvailableType(rawValue: $0.key) },
-            ignoresConcealedType: AppEnvironment.current.defaults.bool(forKey: Constants.UserDefaults.ignoreConcealedPasteboardType)
+            ignoresConcealedType: defaults.bool(forKey: Constants.UserDefaults.ignoreConcealedPasteboardType)
         )
-        guard !types.isEmpty else { return }
+        guard !types.isEmpty else { return nil }
 
         // Excluded application
-        guard !AppEnvironment.current.excludeAppService.frontProcessIsExcludedApplication() else { return }
+        guard !AppEnvironment.current.excludeAppService.frontProcessIsExcludedApplication() else { return nil }
         // Special applications
-        guard !AppEnvironment.current.excludeAppService.copiedProcessIsExcludedApplications(pasteboard: pasteboard) else { return }
+        guard !AppEnvironment.current.excludeAppService.copiedProcessIsExcludedApplications(pasteboard: pasteboard) else { return nil }
 
-        guard let content = PasteboardContent(pasteboard: pasteboard, types: types) else { return }
-        save(content)
+        let assets = PasteboardContent.readAssets(from: pasteboard, types: types)
+        guard !assets.isEmpty, pasteboard.changeCount == changeCount else { return nil }
+        return assets
+    }
+
+    private func saveClipboardAssets(_ assets: [PasteboardContent.Asset]) -> Observable<Void> {
+        Observable.create { [historyQueue, weak self] observer in
+            let work = DispatchWorkItem { [weak self] in
+                if let self, let content = PasteboardContent(assets: assets) {
+                    self.historyLock.lock(); defer { self.historyLock.unlock() }
+                    self.save(content)
+                }
+                DispatchQueue.main.async { observer.onCompleted() }
+            }
+            historyQueue.async(execute: work)
+            return Disposables.create { work.cancel() }
+        }
     }
 
     func create(with image: NSImage) {
-        lock.lock(); defer { lock.unlock() }
+        historyLock.lock(); defer { historyLock.unlock() }
 
         guard let content = PasteboardContent(image: image) else { return }
         save(content)
     }
 
     private func save(_ content: PasteboardContent) {
+        let defaults = self.defaults()
         // Copy already copied history
-        let isCopySameHistory = AppEnvironment.current.defaults.bool(forKey: Constants.UserDefaults.copySameHistory)
+        let isCopySameHistory = defaults.bool(forKey: Constants.UserDefaults.copySameHistory)
         let historyID = PasteboardHistory.ID(rawValue: content.hash)
         if pasteboardHistoryRepository.fetchHistory(id: historyID) != nil, !isCopySameHistory { return }
 
@@ -173,13 +193,13 @@ extension ClipService {
         if content.isOnlyStringType && content.stringValue.isEmpty { return }
 
         // Overwrite same history
-        let isOverwriteHistory = AppEnvironment.current.defaults.bool(forKey: Constants.UserDefaults.overwriteSameHistory)
+        let isOverwriteHistory = defaults.bool(forKey: Constants.UserDefaults.overwriteSameHistory)
         let savedHash = (isOverwriteHistory) ? content.hash : UUID().uuidString
 
         let unixTime = Int(Date().timeIntervalSince1970)
         let id = PasteboardHistory.ID(rawValue: savedHash)
-        let maxHistorySize = AppEnvironment.current.defaults.integer(forKey: Constants.UserDefaults.maxHistorySize)
-        let reorderClipsAfterPasting = AppEnvironment.current.defaults.bool(forKey: Constants.UserDefaults.reorderClipsAfterPasting)
+        let maxHistorySize = defaults.integer(forKey: Constants.UserDefaults.maxHistorySize)
+        let reorderClipsAfterPasting = defaults.bool(forKey: Constants.UserDefaults.reorderClipsAfterPasting)
         let result = pasteboardHistoryRepository.save(
             id: id,
             content: content,
