@@ -7,6 +7,9 @@
 ClipApp is a clipboard extension app for macOS, forked from
 [Clipy](https://github.com/Clipy/Clipy) (MIT License).
 
+See the ClipApp website in [English](https://abehuman.github.io/clipapp/) or
+[Japanese](https://abehuman.github.io/clipapp/ja/) for clipboard history shortcuts and installation.
+
 I love Clipy but one thing i did not like much is it requires many steps to paste. It does not fit my workflow.
 
 The main difference from Clipy:
