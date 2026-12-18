@@ -47,6 +47,16 @@ final class HotKeyServiceTests {
     }
 
     @Test
+    func copySoundAllowsIdleOutputToStartBeforeTheFirstTone() {
+        let first = CopySoundPlayer.startTime(now: 10, needsWarmUp: true, previous: nil)
+        #expect(first == 10.2)
+        let second = CopySoundPlayer.startTime(now: 10.1, needsWarmUp: false, previous: first)
+        #expect(second >= first + 0.05)
+        #expect(CopySoundPlayer.startTime(now: 10.4, needsWarmUp: false, previous: second) == 10.4)
+        #expect(CopySoundPlayer.startTime(now: 20, needsWarmUp: true, previous: nil) == 20.2)
+    }
+
+    @Test
     @MainActor
     func copySoundRespectsPreferenceAndIgnoresInternalPasteboardWrites() async throws {
         let defaults = appStorage

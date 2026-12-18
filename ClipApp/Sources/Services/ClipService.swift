@@ -10,7 +10,9 @@
 //  Copyright © 2015-2018 Clipy Project.
 //
 
+import AVFAudio
 import Cocoa
+import CoreAudio
 import Dependencies
 import Foundation
 import RxSwift
@@ -19,8 +21,6 @@ import RxCocoa
 final class ClipService {
 
     // MARK: - Properties
-    private static let copySound = NSSound(named: NSSound.Name("Tink"))
-
     @MainActor private var cachedChangeCount = 0
     @MainActor private var disposeBag = DisposeBag()
     @MainActor
@@ -37,7 +37,7 @@ final class ClipService {
 
     init(copySoundPlayer: (() -> Void)? = nil,
          defaults: @escaping () -> UserDefaults = { AppEnvironment.current.defaults }) {
-        self.copySoundPlayer = copySoundPlayer ?? Self.playSystemCopySound
+        self.copySoundPlayer = copySoundPlayer ?? CopySoundPlayer().play
         self.defaults = defaults
     }
 
@@ -103,13 +103,6 @@ final class ClipService {
 }
 
 private extension ClipService {
-    static func playSystemCopySound() {
-        DispatchQueue.main.async {
-            copySound?.stop()
-            copySound?.play()
-        }
-    }
-
     @MainActor
     func shouldPlayCopySound(in pasteboard: NSPasteboard, lastHandledChangeCount: inout Int) -> Bool {
         let changeCount = pasteboard.changeCount
@@ -128,6 +121,59 @@ private extension ClipService {
 
         lastHandledChangeCount = changeCount
         return true
+    }
+}
+
+// MARK: - Copy Sound
+final class CopySoundPlayer {
+    private let queue = DispatchQueue(label: "jp.co.aiv.clipApp.copy-sound", qos: .userInitiated)
+    private var playing: [(player: AVAudioPlayer, start: TimeInterval)] = []
+
+    func play() {
+        queue.async { [self] in
+            playing.removeAll { !$0.player.isPlaying }
+            let needsWarmUp = Self.idleExternalOutput
+            let url = URL(fileURLWithPath: "/System/Library/Sounds/Tink.aiff")
+            guard let player = try? AVAudioPlayer(contentsOf: url), player.prepareToPlay() else {
+                return playFallback()
+            }
+
+            let now = player.deviceCurrentTime
+            let start = Self.startTime(now: now, needsWarmUp: needsWarmUp, previous: playing.last?.start)
+            if start > now && player.play(atTime: start) {
+                playing.append((player, start))
+            } else if player.play() {
+                playing.append((player, now))
+            } else {
+                playFallback()
+            }
+        }
+    }
+
+    static func startTime(now: TimeInterval, needsWarmUp: Bool, previous: TimeInterval?) -> TimeInterval {
+        // Tink is loudest in its first 25 ms. Start idle hardware ahead of that transient
+        // and keep a second copy from overtaking or masking the pending sound.
+        let ready = needsWarmUp ? now + 0.2 : now
+        return max(ready, previous.map { $0 + 0.075 } ?? now)
+    }
+
+    private static var idleExternalOutput: Bool {
+        guard let device = property(kAudioHardwarePropertyDefaultOutputDevice, of: AudioObjectID(kAudioObjectSystemObject)),
+              let transport = property(kAudioDevicePropertyTransportType, of: device),
+              transport != kAudioDeviceTransportTypeBuiltIn else { return false }
+        return property(kAudioDevicePropertyDeviceIsRunningSomewhere, of: device) == 0
+    }
+
+    private static func property(_ selector: AudioObjectPropertySelector, of object: AudioObjectID) -> UInt32? {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout.size(ofValue: value))
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
+    private func playFallback() {
+        DispatchQueue.main.async { NSSound(named: NSSound.Name("Tink"))?.play() }
     }
 }
 
