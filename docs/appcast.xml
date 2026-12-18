@@ -6,6 +6,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>ClipApp</title>
         <item>
+            <title>1.5.2</title>
+            <pubDate>Fri, 18 Dec 2026 18:22:00 +0900</pubDate>
+            <link>https://github.com/abehuman/clipapp</link>
+            <sparkle:version>1.5.2</sparkle:version>
+            <sparkle:shortVersionString>1.5.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.2/ClipApp-1.5.2.dmg" length="15320848" type="application/octet-stream" sparkle:edSignature="BDyaSuShL2FI+55s0o9v5SbF/ADscN7sQLstZm1SANTS03y28XqBZ+V7R6PtFyxvYhFm72Waw6wd6oUsI/QtDA=="/>
+            <sparkle:deltas>
+                <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.2/ClipApp1.5.2-1.5.1.delta" sparkle:deltaFrom="1.5.1" length="1643018" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="D6Yy6XRaqBX6CyFH/wkRMVnVTh1uXbdm7u6Rqu2MdlmdIYHEVeLCkS2L3osdFOFicuLoOmqYlwsnSDy5B7t7Cw=="/>
+            </sparkle:deltas>
+        </item>
+        <item>
             <title>1.5.1</title>
             <pubDate>Mon, 14 Dec 2026 19:49:05 +0900</pubDate>
             <link>https://github.com/abehuman/clipapp</link>
@@ -24,26 +36,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <sparkle:version>1.5.0</sparkle:version>
             <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.1/ClipApp-1.5.0.dmg" length="15423691" type="application/octet-stream" sparkle:edSignature="xf1u3epgO66oYPDOkkjFAK+3FiOifJp+Pc1La51aDgsWAUPnx8fMRiEZR8l9D0LdG0FqqOG8c0O7WRcggn9BCw=="/>
+            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.0/ClipApp-1.5.0.dmg" length="15423691" type="application/octet-stream" sparkle:edSignature="xf1u3epgO66oYPDOkkjFAK+3FiOifJp+Pc1La51aDgsWAUPnx8fMRiEZR8l9D0LdG0FqqOG8c0O7WRcggn9BCw=="/>
             <sparkle:deltas>
                 <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.0/ClipApp1.5.0-1.4.3.delta" sparkle:deltaFrom="1.4.3" length="2013498" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="H9nZOLAZTERsgg8zxpdqq8FIs5JjzvmOxQMupM+7mgtcpL4HZ0uOt3cnLp1K8V9bouyGqBIvrCfjvwxqJ2CqDA=="/>
-            </sparkle:deltas>
-        </item>
-        <item>
-            <title>1.4.3</title>
-            <pubDate>Sun, 23 Aug 2026 09:33:44 +0000</pubDate>
-            <link>https://github.com/abehuman/clipapp</link>
-            <sparkle:version>1.4.3</sparkle:version>
-            <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.5.0/ClipApp-1.4.3.dmg" length="15181408" type="application/octet-stream" sparkle:edSignature="3B8t3vtHb/cL/+9njrowIC3bxyqR5F4m6pTpx9LFydml5Xxpxig+GiwhgQlaCYnGYO9pgOMB7/xtKSQLRHJYCw=="/>
-            <sparkle:deltas>
-                <enclosure url="https://github.com/abehuman/clipapp/releases/download/v1.4.3/ClipApp1.4.3-1.4.2.delta" sparkle:deltaFrom="1.4.2" length="1802654" type="application/octet-stream" sparkle:deltaFromSparkleExecutableSize="977840" sparkle:deltaFromSparkleLocales="de,he,ar,el,ja,fa,uk" sparkle:edSignature="ci7mmz3Zt+aESPYCXyuWRrF7dkNazgeBaWF1dm8JNxzcM/F6lnFT3w+oeCTPzFGM11wo175RkSxeWoqbshItBA=="/>
             </sparkle:deltas>
         </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: dLvnz73nLsAH3wYcPhT236O1CKl4WT36eI5EHYdoeJkkIMZnhWKbPeO5uTMYaUyJ1dIO9BXtS9UDBglrFU01CQ==
+edSignature: pEi2Sr69E9nymfDgrO9tcrzuKUVZj7lxvUmUSD1dshHwK1o3RRwstU68ttWGFaqeO3x0cA4pQkWiyKHFdf0XBg==
 length: 3833
 -->
